@@ -39,26 +39,31 @@
   matchMedia('(max-width:980px)').addEventListener('change',collapse)
 
   let last=scrollY,anchor=last,frame=0,auto=false,timer
+  let current=-1
   const release=()=>{auto=false;anchor=last;if(scrollY<=4)bar.classList.remove('is-out')}
   function update(){
     frame=0
     const y=Math.max(0,scrollY)
+    const marker=innerHeight*.45
+    const active=regions.findIndex(el=>{
+      const rect=el.getBoundingClientRect()
+      return rect.top<=marker&&rect.bottom>marker
+    })
     if(y<=4&&!auto)bar.classList.remove('is-out')
     else if(auto){
       clearTimeout(timer)
       timer=setTimeout(release,160)
     }else if(!expanded(disc)&&!expanded(toggle)){
       if((y>last&&anchor>last)||(y<last&&anchor<last))anchor=last
-      if(y>bar.offsetHeight&&y-anchor>12)bar.classList.add('is-out')
-      if(anchor-y>25)bar.classList.remove('is-out')
+      if(y>bar.offsetHeight&&y-anchor>12)bar.classList.toggle('is-out',true)
+      if(anchor-y>25)bar.classList.toggle('is-out',false)
     }
     last=y
-    const marker=innerHeight*.45
-    regions.forEach((el,i)=>{
-      const rect=el.getBoundingClientRect()
-      if(rect.top<=marker&&rect.bottom>marker)links[i].setAttribute('aria-current','location')
-      else links[i].removeAttribute('aria-current')
-    })
+    if(current!==active){
+      links[current]?.removeAttribute('aria-current')
+      links[active]?.setAttribute('aria-current','location')
+      current=active
+    }
   }
   function sync(){if(!frame)frame=requestAnimationFrame(update)}
   function go(hash,instant=false,focus=true){

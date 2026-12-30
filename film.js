@@ -14,6 +14,18 @@
   const clock = bar.querySelector('time')
   const fallback = stage.querySelector('a')
   const reduced = matchMedia('(prefers-reduced-motion: reduce)')
+  const compact = matchMedia('(pointer:coarse), (max-width:760px)')
+  let previewTimer
+  function loadSource(el) {
+    if (!el.hasAttribute('src')) {
+      el.src = compact.matches || navigator.connection?.saveData ? el.dataset.mobile : el.dataset.src
+    }
+  }
+  function release(el) {
+    if (!compact.matches || !el.hasAttribute('src')) return
+    el.removeAttribute('src')
+    el.load()
+  }
   let visible = false
   let scrubbing = false
   let resume = false
@@ -24,18 +36,32 @@
   function canPreview() {
     return visible && !document.hidden && !cinema.open && !reduced.matches && !navigator.connection?.saveData
   }
-  function previewMode() {
-    if (!canPreview()) {
-      preview.pause()
-      launch.classList.remove('ready')
-      return
-    }
+  function startPreview() {
+    previewTimer = 0
+    if (!canPreview()) return
+    loadSource(preview)
     preview.muted = true
     if (!preview.currentTime && !preview.readyState) preview.currentTime = 1.65
     preview.play().catch(() => {
       if (preview.paused) launch.classList.remove('ready')
     })
   }
+  function previewMode() {
+    clearTimeout(previewTimer)
+    previewTimer = 0
+    if (!canPreview()) {
+      preview.pause()
+      launch.classList.remove('ready')
+      if (!visible || cinema.open) release(preview)
+      return
+    }
+    // Let a swipe pass through the section without starting a download.
+    if (compact.matches) previewTimer = setTimeout(startPreview, 200)
+    else startPreview()
+  }
+  window.addEventListener('scroll', () => {
+    if (previewTimer) previewMode()
+  }, { passive: true })
   preview.addEventListener('playing', () => {
     if (canPreview()) launch.classList.add('ready')
     else preview.pause()
@@ -59,7 +85,8 @@
   const pad = x => String(Math.floor(x)).padStart(2, '0')
   function render() {
     const duration = video.duration
-    seek.disabled = !Number.isFinite(duration) || duration <= 0
+    const disabled = !Number.isFinite(duration) || duration <= 0
+    if (seek.disabled !== disabled) seek.disabled = disabled
     if (!seek.disabled && Number(seek.max) !== duration) seek.max = duration
     const t = scrubbing ? Number(seek.value) : video.currentTime
     if (!scrubbing) seek.value = t
@@ -70,8 +97,12 @@
       clock.textContent = text
     }
   }
-  function tick() {
-    render()
+  let lastDraw = 0
+  function tick(now) {
+    if (!now || !compact.matches || now-lastDraw >= 32) {
+      render()
+      lastDraw = now || performance.now()
+    }
     if (cinema.open && !video.paused && !cinema.classList.contains('idle')) {
       frame = requestAnimationFrame(tick)
     }
@@ -104,6 +135,7 @@
   }
   function run() {
     if (!cinema.open || document.hidden) return
+    loadSource(video)
     if (video.error) {
       fallback.hidden = true
       video.load()
@@ -164,6 +196,7 @@
   cinema.addEventListener('close', () => {
     if (cinema.open) return
     stop()
+    release(video)
     if (document.fullscreenElement === stage) document.exitFullscreen().catch(() => {})
     launch.focus({ preventScroll: true })
     previewMode()
@@ -232,6 +265,8 @@
     previewMode()
   })
   window.addEventListener('pagehide', () => {
+    clearTimeout(previewTimer)
+    previewTimer = 0
     preview.pause()
     stop()
   })

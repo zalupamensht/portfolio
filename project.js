@@ -1,13 +1,15 @@
 ;(()=>{
 const one=s=>document.querySelector(s),dlg=one('#cinema'),reduce=matchMedia('(prefers-reduced-motion:reduce)')
-const section=one('#pathephone'),notes=one('#project-notes'),film=one('#film')
+const notes=one('#project-notes'),film=one('#film')
+const compact=matchMedia('(pointer:coarse), (max-width:760px)')
 function isFirst(){
  const r=notes.getBoundingClientRect()
  return r.bottom>innerHeight*.5&&r.top<innerHeight*.5
 }
 const ring=one('.ring'),tiles=Array.from(ring.children),count=tiles.length
 const pi=Math.PI*2/count
-let phase=0,spinOn=!reduce.matches,moving=null,anim=0,last=0,width=0,inView=true,grab=null
+let phase=0,spinOn=!reduce.matches,moving=null,anim=0,last=0,width=0,inView=false,grab=null
+let faded=false,scrolling=false,scrollTimer
 function drawRing(){
  const R=.454*width,Y=.233*width,k=.276
  if(!width)return
@@ -17,17 +19,24 @@ function drawRing(){
   const d=1/(1-k*c), x=R*s*d, y=Y*(c-k)*d
   const a=Math.abs(c-k)*d*d, b=-Y/R*s*flip*(1-k*k)*d*d
   card.style.transform='matrix('+[a,b,0,d,x,y].join(',')+')'
-  card.style.zIndex=Math.round(1000+c*950)
-  card.style.filter='brightness('+Math.min(1,.94+.15*c).toFixed(2)+')'
+  // Keep the near covers in front without rebuilding the stack at every tick.
+  const layer=String(Math.round((c+1)*16))
+  if(card.style.zIndex!==layer)card.style.zIndex=layer
+  if(!compact.matches)card.style.filter='brightness('+Math.min(1,.94+.15*c).toFixed(2)+')'
  })
 }
 function update(now){
  anim=0
- if(dlg.open||document.hidden||!inView)return
- const dt=last?Math.min(now-last,50):0
+ if(dlg.open||document.hidden||!inView||faded)return
+ // Reserve full frame rate for a drag or a deliberate turn.
+ if(compact.matches&&!moving&&!grab&&spinOn){
+   if(scrolling)return
+   if(last&&now-last<32){anim=requestAnimationFrame(update);return}
+ }
+ const dt=last?Math.min(now-last,80):0
  last=now
  if(moving){
-   const t=Math.min(1,(now-moving.time)/moving.duration)
+   const t=Math.max(0,Math.min(1,(now-moving.time)/moving.duration))
    phase=moving.from+(moving.to-moving.from)*(1-Math.pow(1-t,3))
    if(t>=1)moving=null
  }else if(spinOn&&!grab)phase+=dt/1850
@@ -38,12 +47,16 @@ function wakeRing(){
  if(anim)cancelAnimationFrame(anim)
  last=0;anim=requestAnimationFrame(update)
 }
-function onRead(reading){
- if(reading){width=ring.offsetWidth;drawRing();wakeRing()}
- else if(anim){cancelAnimationFrame(anim);anim=0}
-}
-new ResizeObserver(()=>{width=ring.offsetWidth;drawRing()}).observe(ring)
-new IntersectionObserver(([entry])=>{inView=entry.isIntersecting;wakeRing()}).observe(ring)
+new ResizeObserver(([entry])=>{width=entry.contentRect.width;drawRing()}).observe(ring)
+new IntersectionObserver(entries=>{
+ inView=entries[entries.length-1].isIntersecting
+ ring.classList.toggle('in-view',inView)
+ wakeRing()
+}).observe(ring)
+compact.addEventListener('change',()=>{
+ tiles.forEach(card=>card.style.filter='')
+ wakeRing()
+})
 document.addEventListener('visibilitychange',wakeRing)
 dlg.addEventListener('close',wakeRing)
 ring.addEventListener('focus',()=>{if(ring.matches(':focus-visible'))autoplay(false)})
@@ -79,7 +92,8 @@ ring.onpointermove=e=>{
  const to=grab.phase-grab.dir*(e.clientX-grab.x)/(width*.12)
  const dt=e.timeStamp-grab.t
  if(dt>0)grab.v=.58*grab.v+.42*(to-phase)/dt
- grab.t=e.timeStamp;phase=to;drawRing()
+ grab.t=e.timeStamp;phase=to
+ if(!anim)anim=requestAnimationFrame(update)
 }
 ring.onpointercancel=e=>{
  if(!grab||e.pointerId!==grab.id)return
@@ -97,55 +111,72 @@ ring.onlostpointercapture=e=>{
  }
 }
 
-onRead(true)
-})()
-
 // Match the poster rectangle in the project to the player on the next screen.
-;(() => {
-  const notes = document.querySelector('#project-notes')
+function setupTransition() {
   const holder = notes.querySelector('.ring-holder')
   const thumb = notes.querySelector('.trailer')
-  const film = document.querySelector('#film')
   const launch = film.querySelector('button')
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-  let raf = 0, previous = -1
+  const triangle = launch.querySelector('.still svg')
+  const sound = launch.querySelector('.reel-disc')
+  let raf = 0, previous = -1, geometry
   function ease(a,b,x) {
     const t = Math.min(1,Math.max(0,(x-a)/(b-a)))
     return t*t*(3-2*t)
   }
+  // Only measure on layout changes. The two endpoints are in document space.
+  function measure() {
+    const area = notes.getBoundingClientRect()
+    const rect = thumb.getBoundingClientRect()
+    const height = film.clientHeight
+    geometry = {
+      bottom: area.bottom+scrollY, distance: Math.min(area.height,height),
+      dx: rect.left+rect.width/2-film.clientWidth/2,
+      dy: rect.top+rect.height/2-area.bottom-height/2,
+      from: rect.width, to: launch.offsetWidth
+    }
+  }
   function update() {
     raf = 0
-    const area = notes.getBoundingClientRect()
-    const distance = Math.min(area.height,film.clientHeight)
-    const t = Math.min(1,Math.max(0,1-area.bottom/distance))
+    if(!geometry)measure()
+    const {bottom,distance,dx,dy,from,to} = geometry
+    const t = Math.min(1,Math.max(0,1-(bottom-scrollY)/distance))
     if (previous === t) return
     previous = t
-    const plain = reduced.matches
+    const plain = reduce.matches
     const progress = plain ? 1 : ease(0,.99,t)
-    const rect = thumb.getBoundingClientRect()
-    const width = launch.offsetWidth
-    const dx = rect.left + rect.width/2 - innerWidth/2
-    const dy = rect.top + rect.height/2 - area.bottom - film.clientHeight/2
-    const size = rect.width + (width-rect.width)*progress
-    launch.style.setProperty('--rise',dy*(1-progress)+distance*t*(1-progress)+'px')
-    launch.style.setProperty('--zoom',size/width)
-    launch.style.setProperty('--symbol',plain?0:1-ease(.08,.39,t))
-    launch.style.setProperty('--triangle',100*(rect.width*.18+15*progress)/size+'%')
-    launch.style.setProperty('--sound',plain?1:ease(.54,.88,t))
-    launch.style.left = 'calc(50% + '+dx*(1-progress)+'px)'
+    const size = from+(to-from)*progress
+    const x = dx*(1-progress), y = (dy+distance*t)*(1-progress)
+    launch.style.transform = 'translate(-50%,-50%) translate3d('+x+'px,'+y+'px,0) scale('+size/to+')'
+    triangle.style.opacity = plain?0:1-ease(.08,.39,t)
+    if(t<.39)triangle.style.transform = 'scale('+(from*.18+15*progress)/(size*.18)+')'
+    sound.style.opacity = plain?1:ease(.54,.88,t)
     launch.style.visibility = plain || t>0 ? 'visible' : 'hidden'
-    launch.tabIndex = plain || t>=.48 ? 0 : -1
-    notes.inert = !plain && t>=.48
+    const tab = plain || t>=.48 ? 0 : -1
+    if(launch.tabIndex!==tab)launch.tabIndex=tab
+    const inactive = !plain && t>=.48
+    if(notes.inert!==inactive)notes.inert=inactive
     thumb.style.opacity = plain || t===0 ? '1':'0'
     holder.style.opacity = plain ? '1' : String(1-ease(.025,.445,t))
     holder.style.pointerEvents = !plain && t>.15 ? 'none':''
+    if(faded!==(!plain&&t>=.445)){
+      faded=!plain&&t>=.445
+      wakeRing()
+    }
   }
   function request() { if (!raf) raf=requestAnimationFrame(update) }
-  function reset() { previous=-1;request() }
-  addEventListener('scroll',request,{passive:true})
+  function reset() { geometry=null;previous=-1;request() }
+  addEventListener('scroll',()=>{
+    if(compact.matches&&inView&&spinOn&&!grab){
+      scrolling=true
+      clearTimeout(scrollTimer)
+      scrollTimer=setTimeout(()=>{scrolling=false;wakeRing()},100)
+    }
+    request()
+  },{passive:true})
   addEventListener('resize',reset)
-  new ResizeObserver(reset).observe(holder)
-  reduced.addEventListener('change',reset)
+  const sizes=new ResizeObserver(reset)
+  for(const el of [holder,notes,film,thumb,launch])sizes.observe(el)
+  reduce.addEventListener('change',reset)
   document.fonts.ready.then(reset)
   thumb.addEventListener('keydown',e=>{
     if(e.key==='Tab'&&!e.shiftKey&&!e.altKey&&!e.metaKey&&!e.ctrlKey) {
@@ -164,6 +195,8 @@ onRead(true)
     }
   })
   update()
+}
+setupTransition()
 })()
 
 

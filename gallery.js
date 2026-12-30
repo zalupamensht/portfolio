@@ -16,6 +16,8 @@
   const clip = tile.querySelector('video')
   const reduce = matchMedia('(prefers-reduced-motion: reduce)')
   const hover = matchMedia('(any-hover: hover) and (any-pointer: fine)')
+  const compact = matchMedia('(pointer:coarse), (max-width:760px)')
+  const mobileSrc = el => compact.matches && el.dataset.mobile
   const media = {
     poster: ['Наталья Бондарчук', 'Постер для статьи на сайте «Проявление»'],
     album: ['Obsession', 'Музыкальная обложка'],
@@ -35,7 +37,7 @@
   const source = el => el.getAttribute('src')
   const url = piece => {
     const image=thumbnail(piece).querySelector('img')
-    return image.dataset.full || source(image)
+    return mobileSrc(image) || image.dataset.full || source(image)
   }
   get('.ru').src = 'assets/thumbs/bondarchuk-ru.webp'
   get('.label img').src = source(get('.jacket img'))
@@ -162,11 +164,12 @@
       })
     }
     if (key === 'keys') {
-      movie(source(clip), url(piece), control, 'Piano', tile.classList.contains('playing') ? clip.currentTime : 0)
+      movie(mobileSrc(clip) || source(clip), url(piece), control, 'Piano', tile.classList.contains('playing') ? clip.currentTime : 0)
     } else if (key === 'poster' && version.poster !== undefined) {
       movie(version.src, versions[version.poster].src || url(piece), control, 'Анимация · ' + version.language)
     } else {
       const image = new Image()
+      image.decoding = 'async'
       image.alt = key === 'poster' ? media.poster[0] + ' · ' + version.language : thumbnail(piece).querySelector('img').alt
       if (key === 'sea') image.className = 'sea'
       image.onerror = () => showFailure(image, () => selectVersion(index))

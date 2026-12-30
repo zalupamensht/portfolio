@@ -5,13 +5,14 @@ const terminal=end.querySelector('.handset'),surface=end.querySelector('.cord')
 const shape={"dark":true,"vh":824,"x":230,"y":292,"angle":8}
 const g=surface.getContext('2d')
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const compact=matchMedia('(pointer:coarse), (max-width:760px)')
 let frame=0,display=0,pace=0,aim=0,view=false,last=0,ratio=1,box
 const cubic=(t,a,b,c,d)=>(1-t)**3*a+3*(1-t)**2*t*b+3*(1-t)*t*t*c+t**3*d
 function layout(){
  if(!view)return
  const r=end.getBoundingClientRect(),a=desk.getBoundingClientRect(),b=cta.getBoundingClientRect()
  const w=r.width,h=r.height
- ratio=Math.min(2.5,Math.max(devicePixelRatio,1.9))
+ ratio=compact.matches?Math.min(1.5,devicePixelRatio):Math.min(2.5,Math.max(devicePixelRatio,1.9))
  const sw=Math.round(w*ratio),sh=Math.round(h*ratio)
  if(surface.width!==sw||surface.height!==sh){surface.width=sw;surface.height=sh}
  box={w,h,k:a.height/shape.vh,cx:a.left+a.width/2-r.left,cy:a.top+a.height/2-r.top,tx:b.left+b.width*.56-r.left,ty:b.top+5-r.top}
